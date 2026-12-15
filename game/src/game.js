@@ -13,18 +13,27 @@ const SHOT = params.get("shot");
 
 const state = {
   screen: "play", round: 0, found: new Set(), mistakes: 0, hints: 3,
-  score: 0, timeLeft: 180, lastTick: 0, flash: null, hintAt: null,
+  score: 0, roundStartScore: 0, timeLeft: 180, lastTick: 0, flash: null, hintAt: null,
+  cursor: { x: 300, y: 280 },
   message: "Klik perbedaan di salah satu gambar!",
 };
 
 function diffs() { return roundDiffs(state.round); }
 function remaining() { return diffs().length - state.found.size; }
 
-function startRound(r) {
+function startRound(r, fresh) {
+  // Anti-farming: restarting (R) restores the score held at round start,
+  // so points found this round cannot be farmed by repeated restarts.
+  if (fresh) state.roundStartScore = state.score;
+  else state.score = state.roundStartScore;
   state.round = r; state.found = new Set(); state.mistakes = 0;
-  state.hints = 3; state.timeLeft = 180; state.flash = null; state.hintAt = null;
+  state.cursor = { x: 300, y: 280 };
+  state.hints = r === 2 ? 2 : 3;
+  state.timeLeft = r === 2 ? 150 : 180;
+  state.flash = null; state.hintAt = null;
   state.screen = "play";
-  state.message = "Ronde " + (r + 1) + ": " + PALETTES[r].name + " — temukan 7 perbedaan!";
+  state.message = "Ronde " + (r + 1) + ": " + PALETTES[r].name + " — temukan 7 perbedaan!" +
+    (r === 2 ? " Ronde tersulit: lingkaran lebih ketat, waktu & hint lebih sedikit!" : "");
 }
 
 function applyShot(n) {
@@ -32,7 +41,7 @@ function applyShot(n) {
   const setups = [
     { round: 0, found: 3, mistakes: 1, hints: 2, time: 142, score: 285 },
     { round: 1, found: 4, mistakes: 0, hints: 3, time: 121, score: 640 },
-    { round: 2, found: 2, mistakes: 2, hints: 1, time: 158, score: 815 },
+    { round: 2, found: 2, mistakes: 2, hints: 1, time: 132, score: 815 },
     { round: 0, found: 5, mistakes: 1, hints: 2, time: 96, score: 470 },
   ];
   const s = setups[(n - 1) % setups.length];
@@ -40,6 +49,7 @@ function applyShot(n) {
   diffs().slice(0, s.found).forEach((d) => state.found.add(d.id));
   state.mistakes = s.mistakes; state.hints = s.hints;
   state.timeLeft = s.time; state.score = s.score;
+  state.roundStartScore = s.score - s.found * 100;
   state.message = "Bagus! " + remaining() + " perbedaan lagi…";
 }
 
@@ -140,6 +150,25 @@ function drawPanels(now) {
       ctx.fillText(String(n), bx, by + 6);
     }
   }
+  // Keyboard cursor: crosshair ring mirrored on both panels
+  if (state.screen === "play") {
+    for (const x of [LEFT_X, RIGHT_X]) {
+      const cx = x + state.cursor.x, cy = PANEL_Y + state.cursor.y;
+      ctx.strokeStyle = "#ffcf3f"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(10,36,56,.9)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "#ffcf3f"; ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, cy); ctx.lineTo(cx - 14, cy);
+      ctx.moveTo(cx + 14, cy); ctx.lineTo(cx + 32, cy);
+      ctx.moveTo(cx, cy - 32); ctx.lineTo(cx, cy - 14);
+      ctx.moveTo(cx, cy + 14); ctx.lineTo(cx, cy + 32);
+      ctx.stroke();
+      ctx.fillStyle = "#ffcf3f";
+      ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
   // Hint pulse
   if (state.hintAt && now - state.hintAt.at < 1600) {
     const d = state.hintAt.diff;
@@ -166,7 +195,7 @@ function drawFooter() {
   ctx.fillStyle = "#fff"; ctx.font = "bold 21px Georgia, serif"; ctx.textAlign = "left";
   ctx.fillText(state.message, 46, 762);
   ctx.fillStyle = "#9fd3ec"; ctx.font = "17px Georgia, serif"; ctx.textAlign = "right";
-  ctx.fillText("Klik gambar A atau B  •  H = petunjuk  •  R = ulang ronde", 1234, 762);
+  ctx.fillText("Klik / panah-WASD + Enter  •  H = petunjuk  •  R = ulang ronde", 1234, 762);
 }
 
 function drawEnd() {
@@ -228,6 +257,13 @@ function clickAt(mx, my) {
   if (state.screen !== "play") return;
   const p = panelPoint(mx, my);
   if (!p) return;
+  // Re-clicking an already-found difference is neutral: no penalty.
+  const already = diffs().find((d) => state.found.has(d.id) &&
+    Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 8);
+  if (already) {
+    state.message = "✓ Sudah ketemu: " + already.label + " — cari yang lain!";
+    return;
+  }
   const hit = diffs().find((d) => !state.found.has(d.id) &&
     Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 8);
   if (hit) {
@@ -248,8 +284,8 @@ function clickAt(mx, my) {
 }
 
 function nextRound() {
-  if (state.round >= 2) { state.score = 0; startRound(0); }
-  else startRound(state.round + 1);
+  if (state.round >= 2) { state.score = 0; startRound(0, true); }
+  else startRound(state.round + 1, true);
 }
 
 function useHint() {
@@ -268,10 +304,24 @@ canvas.addEventListener("click", (e) => {
           (e.clientY - rect.top) * 800 / rect.height);
 });
 window.addEventListener("keydown", (e) => {
-  if (e.key === "h" || e.key === "H") useHint();
+  const step = e.shiftKey ? 6 : 18;
+  const moves = {
+    ArrowLeft: [-step, 0], a: [-step, 0], A: [-step, 0],
+    ArrowRight: [step, 0], d: [step, 0], D: [step, 0],
+    ArrowUp: [0, -step], w: [0, -step], W: [0, -step],
+    ArrowDown: [0, step], s: [0, step], S: [0, step],
+  };
+  if (moves[e.key] && state.screen === "play") {
+    e.preventDefault();
+    state.cursor.x = Math.max(10, Math.min(PANEL_W - 10, state.cursor.x + moves[e.key][0]));
+    state.cursor.y = Math.max(10, Math.min(PANEL_H - 10, state.cursor.y + moves[e.key][1]));
+  } else if ((e.key === "Enter" || e.key === " ") && state.screen === "play") {
+    e.preventDefault();
+    clickAt(LEFT_X + state.cursor.x, PANEL_Y + state.cursor.y);
+  } else if (e.key === "h" || e.key === "H") useHint();
   else if (e.key === "r" || e.key === "R") startRound(state.round);
   else if (e.key === "Enter" && state.screen === "end") nextRound();
 });
 
 if (SHOT) { applyShot(parseInt(SHOT, 10) || 1); frame(0); }
-else { startRound(0); requestAnimationFrame(frame); }
+else { startRound(0, true); requestAnimationFrame(frame); }

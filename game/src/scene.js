@@ -33,6 +33,8 @@ function roundDiffs(round) {
   // Deterministic rotation: each round hides a different 7 of 10.
   const out = [];
   for (let i = 0; i < 7; i++) out.push(DIFFS[(round * 3 + i) % DIFFS.length]);
+  // Round 3 is harder: tighter hit rings (sign board included, still readable).
+  if (round === 2) return out.map((d) => ({ ...d, r: Math.round(d.r * 0.78) }));
   return out;
 }
 

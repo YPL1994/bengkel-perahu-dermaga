@@ -1,5 +1,11 @@
 # Bengkel Perahu Kayu di Dermaga
 
+[![make.fun bounty](https://make.fun/badge/best-spot-the-difference-game-20261215-0400.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400)
+[![rank](https://make.fun/badge/best-spot-the-difference-game-20261215-0400/YPL1994/bengkel-perahu-dermaga/rank.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400)
+[![reward](https://make.fun/badge/best-spot-the-difference-game-20261215-0400/YPL1994/bengkel-perahu-dermaga/reward.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400)
+
+Entri untuk bounty [Spot the Difference di make.fun](https://make.fun/bounty/best-spot-the-difference-game-20261215-0400).
+
 Spot the Difference di bengkel perahu kayu: dua gambar nyaris identik
 berdampingan, temukan 7 perbedaan di tiap ronde.
 
