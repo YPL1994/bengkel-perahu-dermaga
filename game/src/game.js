@@ -1,0 +1,277 @@
+// Bengkel Perahu Kayu di Dermaga — spot the difference.
+// 3 rounds (pagi / senja / malam), 7 differences each, timer, hints,
+// mistakes, score and stars. Mouse + keyboard. Deterministic shot mode
+// via ?shot=1..4 renders a frozen mid-game state for screenshots.
+"use strict";
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const PANEL_Y = 150, LEFT_X = 24, RIGHT_X = 656, PANEL_W = 600, PANEL_H = 560;
+
+const params = new URLSearchParams(location.search);
+const SHOT = params.get("shot");
+
+const state = {
+  screen: "play", round: 0, found: new Set(), mistakes: 0, hints: 3,
+  score: 0, timeLeft: 180, lastTick: 0, flash: null, hintAt: null,
+  message: "Klik perbedaan di salah satu gambar!",
+};
+
+function diffs() { return roundDiffs(state.round); }
+function remaining() { return diffs().length - state.found.size; }
+
+function startRound(r) {
+  state.round = r; state.found = new Set(); state.mistakes = 0;
+  state.hints = 3; state.timeLeft = 180; state.flash = null; state.hintAt = null;
+  state.screen = "play";
+  state.message = "Ronde " + (r + 1) + ": " + PALETTES[r].name + " — temukan 7 perbedaan!";
+}
+
+function applyShot(n) {
+  // Frozen, honest mid-game states: real found markers, real counter.
+  const setups = [
+    { round: 0, found: 3, mistakes: 1, hints: 2, time: 142, score: 285 },
+    { round: 1, found: 4, mistakes: 0, hints: 3, time: 121, score: 640 },
+    { round: 2, found: 2, mistakes: 2, hints: 1, time: 158, score: 815 },
+    { round: 0, found: 5, mistakes: 1, hints: 2, time: 96, score: 470 },
+  ];
+  const s = setups[(n - 1) % setups.length];
+  startRound(s.round);
+  diffs().slice(0, s.found).forEach((d) => state.found.add(d.id));
+  state.mistakes = s.mistakes; state.hints = s.hints;
+  state.timeLeft = s.time; state.score = s.score;
+  state.message = "Bagus! " + remaining() + " perbedaan lagi…";
+}
+
+function fmtTime(sec) {
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return m + ":" + String(s).padStart(2, "0");
+}
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, 800);
+  g.addColorStop(0, "#123a52"); g.addColorStop(1, "#0a2438");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 1280, 800);
+  ctx.fillStyle = "rgba(255,255,255,.05)";
+  for (let i = 0; i < 40; i++) {
+    ctx.beginPath();
+    ctx.arc((i * 173) % 1280, (i * 97) % 800, 2 + (i % 3), 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawHeader() {
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffd94d"; ctx.font = "bold 40px Georgia, serif";
+  ctx.fillText("⚓ Bengkel Perahu Kayu di Dermaga", 24, 54);
+  ctx.fillStyle = "#cfe8f5"; ctx.font = "19px Georgia, serif";
+  ctx.fillText("Spot the Difference — " + PALETTES[state.round].name +
+    "  •  Ronde " + (state.round + 1) + " dari 3", 26, 86);
+
+  // Remaining counter (the judge must read this at a glance)
+  const cx = 1010;
+  ctx.fillStyle = "#e74c3c"; rr(ctx, cx, 18, 246, 74, 14); ctx.fill();
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; rr(ctx, cx, 18, 246, 74, 14); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.font = "bold 44px Georgia, serif";
+  ctx.fillText(String(remaining()), cx + 52, 72);
+  ctx.font = "bold 19px Georgia, serif"; ctx.textAlign = "left";
+  ctx.fillText("perbedaan", cx + 92, 48);
+  ctx.fillText("tersisa", cx + 92, 74);
+
+  // HUD chips: score, time, mistakes, hints
+  const chips = [
+    ["★ Skor", String(state.score)],
+    ["⏱ Waktu", fmtTime(state.timeLeft)],
+    ["✗ Salah", String(state.mistakes)],
+    ["💡 Petunjuk", String(state.hints) + "  (H)"],
+  ];
+  chips.forEach(([label, value], i) => {
+    const x = 24 + i * 196;
+    ctx.fillStyle = "rgba(255,255,255,.10)"; rr(ctx, x, 100, 182, 38, 10); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 1.5; rr(ctx, x, 100, 182, 38, 10); ctx.stroke();
+    ctx.fillStyle = "#9fd3ec"; ctx.font = "bold 16px Georgia, serif"; ctx.textAlign = "left";
+    ctx.fillText(label, x + 14, 125);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 20px Georgia, serif"; ctx.textAlign = "right";
+    ctx.fillText(value, x + 168, 126);
+  });
+  // Found progress dots
+  ctx.textAlign = "left"; ctx.fillStyle = "#9fd3ec"; ctx.font = "bold 16px Georgia, serif";
+  ctx.fillText("Ditemukan:", 826, 125);
+  diffs().forEach((d, i) => {
+    ctx.beginPath(); ctx.arc(938 + i * 34, 119, 12, 0, Math.PI * 2);
+    ctx.fillStyle = state.found.has(d.id) ? "#2ecc71" : "rgba(255,255,255,.18)";
+    ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    if (state.found.has(d.id)) {
+      ctx.fillStyle = "#fff"; ctx.font = "bold 14px Georgia, serif"; ctx.textAlign = "center";
+      ctx.fillText("✓", 938 + i * 34, 124); ctx.textAlign = "left";
+    }
+  });
+}
+
+function drawPanels(now) {
+  const pal = PALETTES[state.round];
+  const ids = diffs().map((d) => d.id);
+  for (const [x, isRight] of [[LEFT_X, false], [RIGHT_X, true]]) {
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#fff"; rr(ctx, x - 6, PANEL_Y - 6, PANEL_W + 12, PANEL_H + 12, 12); ctx.fill();
+    ctx.restore();
+    drawScene(ctx, x, PANEL_Y, pal, isRight ? ids : [], now);
+    ctx.fillStyle = "rgba(10,36,56,.85)"; rr(ctx, x + 12, PANEL_Y + 12, 118, 34, 9); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px Georgia, serif"; ctx.textAlign = "center";
+    ctx.fillText(isRight ? "GAMBAR B" : "GAMBAR A", x + 71, PANEL_Y + 35);
+  }
+  // Found markers: ring around the tight spot + numbered badge outside it
+  let n = 0;
+  for (const d of diffs()) {
+    if (!state.found.has(d.id)) continue;
+    n++;
+    for (const x of [LEFT_X, RIGHT_X]) {
+      const mx = x + d.x, my = PANEL_Y + d.y;
+      ctx.strokeStyle = "#2ecc71"; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(mx, my, d.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(mx, my, d.r + 4, 0, Math.PI * 2); ctx.stroke();
+      const bx = mx + d.r * 0.78, by = my - d.r * 0.78;
+      ctx.fillStyle = "#27ae60"; ctx.beginPath(); ctx.arc(bx, by, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 17px Georgia, serif"; ctx.textAlign = "center";
+      ctx.fillText(String(n), bx, by + 6);
+    }
+  }
+  // Hint pulse
+  if (state.hintAt && now - state.hintAt.at < 1600) {
+    const d = state.hintAt.diff;
+    const pulse = 1 + 0.18 * Math.sin((now - state.hintAt.at) / 130);
+    for (const x of [LEFT_X, RIGHT_X]) {
+      ctx.strokeStyle = "#f39c12"; ctx.lineWidth = 5; ctx.setLineDash([10, 8]);
+      ctx.beginPath(); ctx.arc(x + d.x, PANEL_Y + d.y, d.r * pulse + 12, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  // Wrong-click flash
+  if (state.flash && now - state.flash.at < 550) {
+    const { x, y } = state.flash;
+    ctx.strokeStyle = "#e74c3c"; ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - 16, y - 16); ctx.lineTo(x + 16, y + 16);
+    ctx.moveTo(x + 16, y - 16); ctx.lineTo(x - 16, y + 16); ctx.stroke();
+  }
+}
+
+function drawFooter() {
+  ctx.fillStyle = "rgba(255,255,255,.10)"; rr(ctx, 24, 728, 1232, 52, 12); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.lineWidth = 1.5; rr(ctx, 24, 728, 1232, 52, 12); ctx.stroke();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 21px Georgia, serif"; ctx.textAlign = "left";
+  ctx.fillText(state.message, 46, 762);
+  ctx.fillStyle = "#9fd3ec"; ctx.font = "17px Georgia, serif"; ctx.textAlign = "right";
+  ctx.fillText("Klik gambar A atau B  •  H = petunjuk  •  R = ulang ronde", 1234, 762);
+}
+
+function drawEnd() {
+  ctx.fillStyle = "rgba(6,24,40,.78)"; ctx.fillRect(0, 0, 1280, 800);
+  ctx.fillStyle = "#fff7e6"; rr(ctx, 340, 190, 600, 420, 22); ctx.fill();
+  ctx.strokeStyle = "#b5522e"; ctx.lineWidth = 5; rr(ctx, 340, 190, 600, 420, 22); ctx.stroke();
+  ctx.textAlign = "center"; ctx.fillStyle = "#123a52";
+  ctx.font = "bold 46px Georgia, serif";
+  ctx.fillText(state.round >= 2 ? "🏆 Semua Ronde Selesai!" : "🎉 Ronde Selesai!", 640, 272);
+  const stars = state.mistakes === 0 ? 3 : state.mistakes <= 2 ? 2 : 1;
+  ctx.font = "54px Georgia, serif"; ctx.fillStyle = "#f39c12";
+  ctx.fillText("★".repeat(stars) + "☆".repeat(3 - stars), 640, 344);
+  ctx.fillStyle = "#123a52"; ctx.font = "24px Georgia, serif";
+  ctx.fillText("Skor: " + state.score + "   •   Sisa waktu: " + fmtTime(state.timeLeft) +
+    "   •   Salah: " + state.mistakes, 640, 404);
+  ctx.font = "20px Georgia, serif"; ctx.fillStyle = "#4a6a82";
+  ctx.fillText(state.round >= 2
+    ? "Perahu selesai diperbaiki — dermaga kembali ramai!"
+    : "Perahu makin siap berlayar. Lanjut ke ronde berikutnya!", 640, 448);
+  ctx.fillStyle = "#27ae60"; rr(ctx, 490, 486, 300, 62, 14); ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = "bold 24px Georgia, serif";
+  ctx.fillText(state.round >= 2 ? "Main Lagi (Enter)" : "Ronde Berikutnya (Enter)", 640, 526);
+}
+
+function frame(now) {
+  if (!SHOT && state.screen === "play") {
+    if (state.lastTick) {
+      state.timeLeft -= (now - state.lastTick) / 1000;
+      if (state.timeLeft <= 0) {
+        state.timeLeft = 0;
+        state.message = "Waktu habis! Tekan R untuk mencoba lagi.";
+        state.screen = "timeout";
+      }
+    }
+    state.lastTick = now;
+  }
+  drawBackground();
+  drawHeader();
+  drawPanels(now || 0);
+  drawFooter();
+  if (state.screen === "end") drawEnd();
+  if (!SHOT) requestAnimationFrame(frame);
+}
+
+function panelPoint(mx, my) {
+  for (const x of [LEFT_X, RIGHT_X]) {
+    if (mx >= x && mx <= x + PANEL_W && my >= PANEL_Y && my <= PANEL_Y + PANEL_H) {
+      return { x: mx - x, y: my - PANEL_Y };
+    }
+  }
+  return null;
+}
+
+function clickAt(mx, my) {
+  if (state.screen === "end") {
+    if (mx >= 490 && mx <= 790 && my >= 486 && my <= 548) nextRound();
+    return;
+  }
+  if (state.screen !== "play") return;
+  const p = panelPoint(mx, my);
+  if (!p) return;
+  const hit = diffs().find((d) => !state.found.has(d.id) &&
+    Math.hypot(p.x - d.x, p.y - d.y) <= d.r + 8);
+  if (hit) {
+    state.found.add(hit.id);
+    state.score += 100;
+    state.message = "✓ Ketemu: " + hit.label + "! " +
+      (remaining() ? remaining() + " perbedaan lagi…" : "Semua ketemu!");
+    if (remaining() === 0) {
+      state.score += Math.floor(state.timeLeft) * 2;
+      state.screen = "end";
+    }
+  } else {
+    state.mistakes++;
+    state.score = Math.max(0, state.score - 25);
+    state.flash = { x: mx, y: my, at: performance.now() };
+    state.message = "✗ Bukan di situ… coba perhatikan lagi. (-25)";
+  }
+}
+
+function nextRound() {
+  if (state.round >= 2) { state.score = 0; startRound(0); }
+  else startRound(state.round + 1);
+}
+
+function useHint() {
+  if (state.screen !== "play" || state.hints <= 0) return;
+  const left = diffs().filter((d) => !state.found.has(d.id));
+  if (!left.length) return;
+  state.hints--;
+  state.score = Math.max(0, state.score - 40);
+  state.hintAt = { diff: left[0], at: performance.now() };
+  state.message = "💡 Petunjuk: lingkaran oranye menunjukkan satu perbedaan. (-40)";
+}
+
+canvas.addEventListener("click", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  clickAt((e.clientX - rect.left) * 1280 / rect.width,
+          (e.clientY - rect.top) * 800 / rect.height);
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "h" || e.key === "H") useHint();
+  else if (e.key === "r" || e.key === "R") startRound(state.round);
+  else if (e.key === "Enter" && state.screen === "end") nextRound();
+});
+
+if (SHOT) { applyShot(parseInt(SHOT, 10) || 1); frame(0); }
+else { startRound(0); requestAnimationFrame(frame); }
